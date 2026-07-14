@@ -84,6 +84,7 @@ export function useAmbientSound(activeStage: number) {
   const nodesRef = useRef<AmbientNodes | null>(null);
   const pauseTimerRef = useRef<number | null>(null);
   const [enabled, setEnabled] = useState(false);
+  const enabledRef = useRef(false);
 
   useEffect(() => {
     const nodes = nodesRef.current;
@@ -112,7 +113,7 @@ export function useAmbientSound(activeStage: number) {
     [],
   );
 
-  const toggle = useCallback(() => {
+  const play = useCallback(() => {
     const nodes = nodesRef.current ?? createAmbientNodes();
     nodesRef.current = nodes;
     const now = nodes.context.currentTime;
@@ -121,29 +122,36 @@ export function useAmbientSound(activeStage: number) {
       pauseTimerRef.current = null;
     }
 
-    if (enabled) {
-      nodes.master.gain.cancelScheduledValues(now);
-      nodes.master.gain.setTargetAtTime(0.0001, now, 0.36);
-      pauseTimerRef.current = window.setTimeout(() => {
-        nodes.music.pause();
-        pauseTimerRef.current = null;
-      }, 1100);
-      setEnabled(false);
-      return;
-    }
-
     nodes.master.gain.cancelScheduledValues(now);
     nodes.master.gain.setTargetAtTime(0.72, now, 1.15);
+    enabledRef.current = true;
     setEnabled(true);
     void nodes.context.resume().catch(() => undefined);
+    // The procedural bed remains available if the optional music file fails.
     void nodes.music.play().catch(() => {
-      const failedAt = nodes.context.currentTime;
-      nodes.master.gain.cancelScheduledValues(failedAt);
-      nodes.master.gain.setTargetAtTime(0.0001, failedAt, 0.08);
       nodes.music.pause();
-      setEnabled(false);
     });
-  }, [enabled]);
+  }, []);
 
-  return { enabled, toggle };
+  const pause = useCallback(() => {
+    const nodes = nodesRef.current;
+    enabledRef.current = false;
+    setEnabled(false);
+    if (!nodes) return;
+    const now = nodes.context.currentTime;
+    nodes.master.gain.cancelScheduledValues(now);
+    nodes.master.gain.setTargetAtTime(0.0001, now, 0.36);
+    if (pauseTimerRef.current !== null) window.clearTimeout(pauseTimerRef.current);
+    pauseTimerRef.current = window.setTimeout(() => {
+      nodes.music.pause();
+      pauseTimerRef.current = null;
+    }, 1100);
+  }, []);
+
+  const toggle = useCallback(() => {
+    if (enabledRef.current) pause();
+    else play();
+  }, [pause, play]);
+
+  return { enabled, play, pause, toggle };
 }
