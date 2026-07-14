@@ -4,6 +4,7 @@ import TaikyokuApp from "@/components/taikyoku/TaikyokuApp";
 const title = "易有太極 — 1から64へ";
 const description =
   "太極から両儀、四象、八卦、六十四卦へ。易の生成構造を、触れて学ぶインタラクティブな3D体験。";
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://taikyoku-nine.vercel.app";
 
 export const metadata: Metadata = {
   title,
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
   openGraph: {
     title,
     description,
-    url: "/",
+    url: siteUrl,
     siteName: "易有太極",
     locale: "ja_JP",
     type: "website"
@@ -28,7 +29,7 @@ export default function HomePage() {
     "@type": ["WebApplication", "LearningResource"],
     name: "易有太極",
     description,
-    url: "/",
+    url: siteUrl,
     inLanguage: "ja",
     applicationCategory: "EducationalApplication",
     operatingSystem: "Web",
