@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { TRIGRAMS } from "@/domain/iching/hexagrams";
+import { pickAmbientHighlight } from "@/data/taikyoku/ambientHighlight";
 import { hexagramField } from "@/data/taikyoku/generation";
 import type { Vec3 } from "@/data/taikyoku/camera";
 import LineForms from "./LineForms";
@@ -17,6 +18,8 @@ type InteractiveHexagramFieldProps = {
 const FIELD_POSITION: Vec3 = [0, 0, -34];
 const SELECTED_POSITION: Vec3 = [0, 0, 0];
 const PANEL_SCALE = 0.22;
+const HIGHLIGHT_INTERVAL_MS = 2800;
+const HIGHLIGHT_DURATION_SECONDS = 1.9;
 
 export default function InteractiveHexagramField({
   reducedMotion,
@@ -27,6 +30,8 @@ export default function InteractiveHexagramField({
   const tiltRef = useRef<THREE.Group>(null);
   const hitRef = useRef<THREE.InstancedMesh>(null);
   const particleRef = useRef<THREE.Points>(null);
+  const ambientHighlightRef = useRef<THREE.Group>(null);
+  const ambientPulseTime = useRef(HIGHLIGHT_DURATION_SECONDS);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const dragOrigin = useRef({ x: 0, y: 0 });
   const rotationTarget = useRef({ x: 0, y: 0 });
@@ -35,6 +40,7 @@ export default function InteractiveHexagramField({
   const interactionEnergy = useRef(0);
   const moved = useRef(false);
   const revealScale = useRef(reducedMotion ? 1 : 0.08);
+  const [ambientHighlightIndex, setAmbientHighlightIndex] = useState<number | null>(null);
   const { invalidate } = useThree();
 
   const particleGeometry = useMemo(() => {
@@ -63,6 +69,9 @@ export default function InteractiveHexagramField({
     [forms],
   );
 
+  const activeAmbientIndex = ambientHighlightIndex === selectedIndex
+    ? null
+    : ambientHighlightIndex;
   const visibleForms = useMemo(
     () => forms.filter((_, index) => index !== selectedIndex),
     [forms, selectedIndex],
@@ -86,7 +95,26 @@ export default function InteractiveHexagramField({
   useEffect(() => invalidate(), [invalidate, selectedIndex]);
   useEffect(() => () => particleGeometry.dispose(), [particleGeometry]);
 
-  useFrame(() => {
+  useEffect(() => {
+    const selectNext = () => {
+      setAmbientHighlightIndex((previousIndex) => (
+        pickAmbientHighlight(previousIndex, selectedIndex)
+      ));
+      ambientPulseTime.current = 0;
+      invalidate();
+    };
+    const firstHighlight = window.setTimeout(selectNext, 850);
+    const interval = window.setInterval(
+      selectNext,
+      reducedMotion ? HIGHLIGHT_INTERVAL_MS * 1.6 : HIGHLIGHT_INTERVAL_MS,
+    );
+    return () => {
+      window.clearTimeout(firstHighlight);
+      window.clearInterval(interval);
+    };
+  }, [invalidate, reducedMotion, selectedIndex]);
+
+  useFrame((_, delta) => {
     const reveal = revealRef.current;
     const tilt = tiltRef.current;
     if (!reveal || !tilt) return;
@@ -140,11 +168,31 @@ export default function InteractiveHexagramField({
       particleRef.current.position.z = -0.12 + interactionEnergy.current * 0.55;
     }
 
+    const ambientHighlight = ambientHighlightRef.current;
+    if (ambientHighlight && activeAmbientIndex !== null) {
+      ambientPulseTime.current = Math.min(
+        HIGHLIGHT_DURATION_SECONDS,
+        ambientPulseTime.current + delta,
+      );
+      const phase = ambientPulseTime.current / HIGHLIGHT_DURATION_SECONDS;
+      const pulse = Math.sin(phase * Math.PI);
+      const opacity = pulse * (reducedMotion ? 0.48 : 0.92);
+      ambientHighlight.position.z = 0.2 + pulse * (reducedMotion ? 0.02 : 0.16);
+      ambientHighlight.scale.setScalar(1 + pulse * (reducedMotion ? 0 : 0.08));
+      ambientHighlight.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          const material = child.material as THREE.MeshBasicMaterial;
+          material.opacity = opacity;
+        }
+      });
+    }
+
     if (
       Math.abs(1 - nextReveal) > 0.002 ||
       Math.abs(tilt.rotation.x) > 0.002 ||
       Math.abs(tilt.rotation.y) > 0.002 ||
       interactionEnergy.current > 0.006 ||
+      ambientPulseTime.current < HIGHLIGHT_DURATION_SECONDS ||
       dragStart.current
     ) {
       invalidate();
@@ -221,6 +269,8 @@ export default function InteractiveHexagramField({
 
   const selectedPosition = selectedIndex === null ? null : positions[selectedIndex];
   const selectedForm = selectedIndex === null ? null : forms[selectedIndex];
+  const ambientPosition = activeAmbientIndex === null ? null : positions[activeAmbientIndex];
+  const ambientForm = activeAmbientIndex === null ? null : forms[activeAmbientIndex];
 
   return (
     <group ref={revealRef} position={FIELD_POSITION}>
@@ -243,6 +293,21 @@ export default function InteractiveHexagramField({
           color="#c6ae72"
           opacity={0.72}
         />
+        {ambientForm && ambientPosition ? (
+          <group
+            key={activeAmbientIndex ?? "ambient"}
+            ref={ambientHighlightRef}
+            position={[ambientPosition[0], ambientPosition[1], 0.2]}
+          >
+            <LineForms
+              forms={[ambientForm]}
+              positions={[SELECTED_POSITION]}
+              scale={PANEL_SCALE}
+              color="#ffe8ac"
+              opacity={0}
+            />
+          </group>
+        ) : null}
         {selectedForm && selectedPosition ? (
           <group position={[selectedPosition[0], selectedPosition[1], 0.42]}>
             <LineForms
